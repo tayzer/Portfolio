@@ -361,3 +361,8 @@ MigrationBackup/
 
 # Fody - auto-generated XML schema
 FodyWeavers.xsd
+# Cloudflare and browser verification
+node_modules/
+.wrangler/
+playwright-report/
+test-results/
