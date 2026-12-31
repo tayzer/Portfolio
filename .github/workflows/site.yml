@@ -1,0 +1,85 @@
+name: Portfolio website
+
+on:
+  pull_request:
+  push:
+    branches: [master]
+  workflow_dispatch:
+    inputs:
+      preview:
+        description: Upload this branch as a Cloudflare preview
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: portfolio-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        env:
+          DOTNET_INSTALL_DIR: ${{ runner.temp }}/portfolio-dotnet
+        with:
+          global-json-file: global.json
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22.24.0
+          cache: npm
+      - run: npm ci
+      - run: dotnet restore MyPortfolio.csproj --locked-mode
+      - run: dotnet publish MyPortfolio.csproj -c Release --no-restore -o bin/site
+      - run: npx playwright install --with-deps chromium
+      - run: npm test
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: portfolio-browser
+          path: test-results/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: portfolio-static
+          path: bin/site/wwwroot/
+
+  release:
+    needs: verify
+    if: >-
+      (github.event_name == 'workflow_dispatch' && inputs.preview) ||
+      (github.event_name != 'pull_request' && github.ref == 'refs/heads/master' && vars.PORTFOLIO_PRODUCTION_ENABLED == 'true')
+    environment: ${{ github.event_name == 'workflow_dispatch' && inputs.preview && 'preview' || 'production' }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22.24.0
+          cache: npm
+      - run: npm ci
+      - uses: actions/download-artifact@v4
+        with:
+          name: portfolio-static
+          path: bin/site/wwwroot/
+      - name: Upload assets
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          PREVIEW: ${{ github.event_name == 'workflow_dispatch' && inputs.preview }}
+        run: |
+          if [[ "$PREVIEW" == "true" ]]; then
+            npm run preview -- --name "review-${GITHUB_RUN_ID}" --ignore-base-config
+          else
+            npm run deploy
+          fi
+      - name: Verify production over HTTPS
+        if: github.event_name != 'workflow_dispatch' || !inputs.preview
+        env:
+          SITE_URL: https://protayne.com
+        run: |
+          npx playwright install --with-deps chromium
+          npm test -- --project desktop
