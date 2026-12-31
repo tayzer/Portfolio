@@ -72,7 +72,7 @@ jobs:
           PREVIEW: ${{ github.event_name == 'workflow_dispatch' && inputs.preview }}
         run: |
           if [[ "$PREVIEW" == "true" ]]; then
-            npm run preview -- --name "review-${GITHUB_RUN_ID}"
+            npm run preview -- --name "review-${GITHUB_RUN_ID}" --ignore-base-config
           else
             npm run deploy
           fi
